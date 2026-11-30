@@ -1,0 +1,20 @@
+import os
+
+DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./speech.db")
+JWT_SECRET = os.getenv("JWT_SECRET", "change-me-in-production")
+JWT_EXPIRE_MINUTES = int(os.getenv("JWT_EXPIRE_MINUTES", "120"))
+
+# faster_whisper | gemini_live | mock
+STT_PROVIDER = os.getenv("STT_PROVIDER", "faster_whisper")
+WHISPER_MODEL = os.getenv("WHISPER_MODEL", "large-v3-turbo")
+WHISPER_DEVICE = os.getenv("WHISPER_DEVICE", "auto")  # auto | cpu | cuda
+WHISPER_COMPUTE = os.getenv("WHISPER_COMPUTE", "default")
+
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
+GEMINI_LIVE_MODEL = os.getenv("GEMINI_LIVE_MODEL", "gemini-live-2.5-flash-preview")
+
+# Optional TTS: path to the piper binary and a voice model (.onnx)
+PIPER_BIN = os.getenv("PIPER_BIN", "piper")
+PIPER_VOICE = os.getenv("PIPER_VOICE", "")
+
+SOFT_DELETE_RETENTION_DAYS = 30
