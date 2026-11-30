@@ -1,0 +1,30 @@
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: stt
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-stt}
+      POSTGRES_DB: stt
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U stt"]
+      interval: 5s
+      retries: 10
+
+  app:
+    build: .
+    env_file: [.env]
+    environment:
+      DATABASE_URL: postgresql+psycopg://stt:${POSTGRES_PASSWORD:-stt}@db:5432/stt
+    depends_on:
+      db: { condition: service_healthy }
+    ports: ["8000:8000"]
+    volumes: [hf_cache:/root/.cache/huggingface]   # keeps downloaded Whisper weights
+    # For GPU: set WHISPER_DEVICE=cuda, use a CUDA base image, and add a `deploy.resources` GPU reservation.
+
+  # Browsers only allow the microphone on HTTPS or localhost. For a real deployment put
+  # Nginx/Caddy with TLS in front of `app` (WebSocket upgrade must be enabled).
+
+volumes:
+  pgdata:
+  hf_cache:

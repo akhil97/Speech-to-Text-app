@@ -1,0 +1,15 @@
+fastapi>=0.115
+uvicorn[standard]>=0.30
+sqlalchemy>=2.0
+psycopg[binary]>=3.2
+pyjwt>=2.8
+bcrypt>=4.1
+python-multipart>=0.0.9
+email-validator>=2.1
+numpy>=1.26
+faster-whisper>=1.0
+# Optional hosted engine (STT_PROVIDER=gemini_live):
+# google-genai
+# Dev:
+pytest
+httpx
