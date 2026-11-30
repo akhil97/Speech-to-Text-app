@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Speech to Text</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+  <h1>Speech to Text</h1>
+  <nav id="nav" hidden>
+    <button data-view="recorder" class="active">Live Recorder</button>
+    <button data-view="dashboard">History</button>
+    <button id="logout">Log out</button>
+  </nav>
+</header>
+
+<main>
+  <!-- Login -->
+  <section id="view-login" class="card narrow">
+    <h2 id="login-title">Log in</h2>
+    <form id="login-form">
+      <label>Email <input type="email" id="email" required autocomplete="email"></label>
+      <label>Password <input type="password" id="password" required minlength="8" autocomplete="current-password"></label>
+      <button type="submit" class="primary">Continue</button>
+      <p class="muted"><a href="#" id="toggle-auth">Need an account? Register</a></p>
+      <p class="error" id="login-error" role="alert"></p>
+    </form>
+  </section>
+
+  <!-- Recorder -->
+  <section id="view-recorder" hidden>
+    <div class="card">
+      <div class="row">
+        <button id="rec" class="rec" aria-pressed="false">Start</button>
+        <div class="meter"><div id="meter-bar"></div></div>
+        <span id="status" class="badge">Idle</span>
+      </div>
+      <div class="row opts">
+        <label>Script
+          <select id="script">
+            <option value="roman">Hinglish (Roman)</option>
+            <option value="devanagari">Hindi (Devanagari) + English</option>
+          </select>
+        </label>
+        <button id="copy">Copy</button>
+        <button id="clear">Clear</button>
+      </div>
+      <div id="transcript" class="transcript" aria-live="polite">
+        <span id="finals"></span><span id="partial" class="partial"></span>
+      </div>
+      <p class="error" id="rec-error" role="alert"></p>
+    </div>
+  </section>
+
+  <!-- Dashboard -->
+  <section id="view-dashboard" hidden>
+    <div class="card">
+      <div class="row">
+        <input type="search" id="q" placeholder="Search transcripts…">
+        <select id="sort">
+          <option value="date_desc">Newest</option>
+          <option value="date_asc">Oldest</option>
+          <option value="title">Title</option>
+        </select>
+        <label class="inline"><input type="checkbox" id="trash"> Trash</label>
+        <button id="new-btn" class="primary">New transcript</button>
+      </div>
+      <table id="table">
+        <thead><tr><th><input type="checkbox" id="sel-all" aria-label="Select all"></th>
+          <th>Title</th><th>Date</th><th>Length</th><th>Lang</th><th>Snippet</th><th></th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <div class="row">
+        <button id="bulk-del" hidden>Delete selected</button>
+        <span class="spacer"></span>
+        <button id="prev">‹ Prev</button><span id="pageinfo" class="muted"></span><button id="next">Next ›</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Detail -->
+  <section id="view-detail" hidden>
+    <div class="card">
+      <div class="row">
+        <button id="back">‹ Back</button>
+        <input id="d-title" aria-label="Title">
+        <button id="d-save" class="primary">Save title</button>
+      </div>
+      <p class="muted" id="d-meta"></p>
+      <div class="row">
+        <label class="inline"><input type="checkbox" id="d-orig"> Show original machine text</label>
+        <span class="spacer"></span>
+        <a id="x-txt" href="#">TXT</a> <a id="x-srt" href="#">SRT</a> <a id="x-json" href="#">JSON</a>
+        <button id="d-speak">Listen</button>
+        <button id="d-del">Delete</button>
+      </div>
+      <div id="segments"></div>
+      <label>Full text (editing replaces it as a whole)
+        <textarea id="d-text" rows="5"></textarea></label>
+      <button id="d-save-text">Save text</button>
+      <p class="error" id="d-error" role="alert"></p>
+    </div>
+  </section>
+</main>
+
+<dialog id="new-dialog">
+  <form method="dialog" id="new-form">
+    <h3>New transcript</h3>
+    <label>Title <input id="n-title" required maxlength="200"></label>
+    <label>Text <textarea id="n-text" rows="5" placeholder="Type or paste text (or choose an audio file below)"></textarea></label>
+    <label>Audio file <input type="file" id="n-file" accept="audio/*"></label>
+    <div class="row"><button value="cancel">Cancel</button><button id="n-create" value="ok" class="primary">Create</button></div>
+  </form>
+</dialog>
+
+<div id="toast" role="status"></div>
+<script src="/static/app.js"></script>
+</body>
+</html>
