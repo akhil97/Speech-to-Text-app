@@ -10,6 +10,9 @@ WHISPER_MODEL = os.getenv("WHISPER_MODEL", "large-v3-turbo")
 WHISPER_DEVICE = os.getenv("WHISPER_DEVICE", "auto")  # auto | cpu | cuda
 WHISPER_COMPUTE = os.getenv("WHISPER_COMPUTE", "default")
 
+# Max seconds to wait for the engine to finish the last audio after Stop
+STOP_TIMEOUT_S = float(os.getenv("STOP_TIMEOUT_S", "20"))
+
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
 GEMINI_LIVE_MODEL = os.getenv("GEMINI_LIVE_MODEL", "gemini-live-2.5-flash-preview")
 
