@@ -7,6 +7,8 @@ decode (no language is forced), and an initial prompt nudges code-switched outpu
 """
 import asyncio
 import logging
+import threading
+import time
 
 import numpy as np
 
@@ -27,14 +29,25 @@ PROMPTS = {
 }
 
 _model = None
+_lock = threading.Lock()
+
+
+def is_loaded() -> bool:
+    return _model is not None
 
 
 def get_model():
+    """Load once. The lock stops concurrent sessions from each downloading/loading a copy."""
     global _model
     if _model is None:
-        from faster_whisper import WhisperModel  # heavy import, load once
-        _model = WhisperModel(config.WHISPER_MODEL, device=config.WHISPER_DEVICE,
-                              compute_type=config.WHISPER_COMPUTE)
+        with _lock:
+            if _model is None:
+                from faster_whisper import WhisperModel  # heavy import
+                log.info("Loading Whisper model %r (first run downloads it)...", config.WHISPER_MODEL)
+                t0 = time.monotonic()
+                _model = WhisperModel(config.WHISPER_MODEL, device=config.WHISPER_DEVICE,
+                                      compute_type=config.WHISPER_COMPUTE)
+                log.info("Whisper model ready in %.0fs", time.monotonic() - t0)
     return _model
 
 
@@ -58,6 +71,9 @@ class FasterWhisperEngine(STTEngine):
         self._stopping = False
         self._last_partial = ""
 
+    def ready(self) -> bool:
+        return is_loaded()
+
     async def start(self, config_: dict) -> None:
         self._prompt = PROMPTS.get(config_.get("script", "roman"), PROMPTS["roman"])
         await asyncio.to_thread(get_model)  # warm up before audio arrives
@@ -75,7 +91,12 @@ class FasterWhisperEngine(STTEngine):
 
     async def _commit(self, final: bool = True):
         dur_ms = len(self._buf) * 1000 // SAMPLE_RATE
+        t0 = time.monotonic()
         text, lang = await asyncio.to_thread(_decode, self._buf, self._prompt)
+        took = time.monotonic() - t0
+        if took > dur_ms / 1000:
+            log.warning("decode of %.1fs audio took %.1fs (slower than real time): use a "
+                        "smaller WHISPER_MODEL, int8 compute, or a GPU", dur_ms / 1000, took)
         if final:
             if text:
                 self.emit(TranscriptEvent("final", text, self._committed_ms,

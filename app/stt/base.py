@@ -25,6 +25,10 @@ class STTEngine:
     def __init__(self):
         self._q: asyncio.Queue[TranscriptEvent | None] = asyncio.Queue()
 
+    def ready(self) -> bool:
+        """False while the engine still has to load a model (start() will be slow)."""
+        return True
+
     async def start(self, config: dict) -> None:
         """Open the session. config: {"sample_rate": 16000, "script": "roman|devanagari"}"""
 

@@ -88,6 +88,47 @@ def test_live_websocket_saves_transcript(client):
     assert e["segments"][0]["text_original"] != "FIXED" and e["is_edited"] is True
 
 
+def test_slow_engine_does_not_hang_saving(client, monkeypatch):
+    import asyncio
+    from app import config, ws as ws_mod
+    from app.stt.mock import MockEngine
+
+    class HangingStop(MockEngine):
+        async def stop(self):
+            await asyncio.sleep(60)  # simulates a model stuck decoding
+
+    monkeypatch.setattr(ws_mod, "get_engine", lambda: HangingStop())
+    monkeypatch.setattr(config, "STOP_TIMEOUT_S", 0.5)
+    h, token = auth(client, "slow@example.com")
+    with client.websocket_connect(f"/ws/transcribe?token={token}") as sock:
+        sock.send_json({"type": "start"})
+        assert sock.receive_json()["type"] == "started"
+        for _ in range(25):
+            sock.send_bytes(b"\x00\x01" * 1600)
+        sock.send_json({"type": "stop"})
+        while True:
+            m = sock.receive_json()
+            if m["type"] == "saved":
+                break
+    assert m["incomplete"] is True
+    t = client.get(f"/api/transcripts/{m['transcript_id']}", headers=h).json()
+    assert len(t["segments"]) >= 1  # finals produced before Stop were kept
+
+
+def test_loading_message_when_model_not_ready(client, monkeypatch):
+    from app.stt.mock import MockEngine
+    monkeypatch.setattr(MockEngine, "ready", lambda self: False)
+    _, token = auth(client, "load@example.com")
+    with client.websocket_connect(f"/ws/transcribe?token={token}") as sock:
+        sock.send_json({"type": "start"})
+        assert sock.receive_json()["type"] == "loading"
+        assert sock.receive_json()["type"] == "started"
+        sock.send_json({"type": "stop"})
+        while sock.receive_json()["type"] != "saved":
+            pass
+    assert client.get("/api/health").json()["engine_ready"] is True
+
+
 def test_ws_rejects_bad_token(client):
     with client.websocket_connect("/ws/transcribe?token=nope") as ws:
         assert ws.receive_json()["code"] == "unauthorized"

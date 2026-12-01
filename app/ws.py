@@ -6,7 +6,7 @@ import logging
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from sqlalchemy import func, select
 
-from . import service
+from . import config, service
 from .auth import user_from_token
 from .db import SessionLocal
 from .models import Segment
@@ -37,6 +37,8 @@ async def transcribe(ws: WebSocket, token: str = ""):
             return
 
         engine = get_engine()
+        if not engine.ready():
+            await ws.send_json({"type": "loading"})
         try:
             await engine.start({"sample_rate": start.get("sample_rate", 16000),
                                 "script": start.get("script", "roman")})
@@ -49,24 +51,35 @@ async def transcribe(ws: WebSocket, token: str = ""):
         # resume an earlier session after a dropped connection, else create one
         t = service.owned(db, user, start["transcript_id"]) if start.get("transcript_id") else None
         t = t or service.new_transcript(db, user, "live", engine.name)
-        await ws.send_json({"type": "started", "transcript_id": t.id})
+        try:
+            await ws.send_json({"type": "started", "transcript_id": t.id})
+        except Exception:  # client left while the model was loading: don't leak the engine
+            await engine.stop()
+            return
         base_seq = db.scalar(select(func.coalesce(func.max(Segment.seq), 0)).where(
             Segment.transcript_id == t.id))
         base_ms = t.duration_ms or 0
 
         # 2. consume engine events: partials go straight out, finals are saved (autosave)
+        async def safe_send(payload: dict):
+            try:
+                await ws.send_json(payload)
+            except Exception:
+                pass  # client gone; keep saving what the engine produces
+
         async def pump():
             async for ev in engine.events():
                 if ev.type == "partial":
-                    await ws.send_json({"type": "partial", "text": ev.text})
+                    await safe_send({"type": "partial", "text": ev.text})
                     continue
                 seg = service.append_segment(db, t, ev.text, base_ms + ev.start_ms,
                                              base_ms + ev.end_ms, ev.language)
-                await ws.send_json({"type": "final", "seq": seg.seq, "text": ev.text,
-                                    "start_ms": seg.start_ms, "end_ms": seg.end_ms,
-                                    "language": ev.language})
+                await safe_send({"type": "final", "seq": seg.seq, "text": ev.text,
+                                 "start_ms": seg.start_ms, "end_ms": seg.end_ms,
+                                 "language": ev.language})
 
         pump_task = asyncio.create_task(pump())
+        incomplete = False
         try:
             while True:
                 msg = await ws.receive()
@@ -80,11 +93,26 @@ async def transcribe(ws: WebSocket, token: str = ""):
         except WebSocketDisconnect:
             pass
         finally:
-            await engine.stop()
-            await pump_task  # drains remaining finals so they are saved
+            # Finish decoding the last audio, but never wait forever: a slow model must not
+            # leave the user stuck. Segments already saved are kept either way.
+            async def finish():
+                await engine.stop()
+                await pump_task
+
+            try:
+                await asyncio.wait_for(finish(), config.STOP_TIMEOUT_S)
+            except asyncio.TimeoutError:
+                log.warning("engine did not finish within %ss; saving what is ready",
+                            config.STOP_TIMEOUT_S)
+                incomplete = True
+            except Exception:
+                log.exception("engine failed while finishing")
+                incomplete = True
+            if not pump_task.done():
+                pump_task.cancel()
 
         try:
-            await ws.send_json({"type": "saved", "transcript_id": t.id})
+            await ws.send_json({"type": "saved", "transcript_id": t.id, "incomplete": incomplete})
             await ws.close()
         except Exception:
             pass  # client already gone; the transcript is saved regardless

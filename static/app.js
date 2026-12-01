@@ -65,7 +65,7 @@ $('login-form').onsubmit = async (e) => {
 };
 
 // ---------- live recorder ----------
-let ws, ctx, stream, node, recording = false, transcriptId = null, retries = 0;
+let ws, ctx, stream, node, recording = false, transcriptId = null, retries = 0, saveTimer = null, serverReady = false;
 const setStatus = (s) => ($('status').textContent = s);
 
 async function startRecording() {
@@ -81,7 +81,7 @@ async function startRecording() {
     $('meter-bar').style.width = Math.min(100, data.level * 400) + '%';
     if (ws && ws.readyState === WebSocket.OPEN) ws.send(data.pcm);
   };
-  recording = true; retries = 0; transcriptId = null;
+  recording = true; retries = 0; transcriptId = null; serverReady = false;
   $('rec').textContent = 'Stop'; $('rec').setAttribute('aria-pressed', 'true');
   openSocket();
 }
@@ -96,10 +96,18 @@ function openSocket() {
   }));
   ws.onmessage = ({ data }) => {
     const m = JSON.parse(data);
-    if (m.type === 'started') { transcriptId = m.transcript_id; retries = 0; setStatus('Listening'); }
+    if (m.type === 'loading') {
+      setStatus('Loading model…');
+      $('rec-error').textContent = 'Loading the speech model. The first run downloads it and can take several minutes; recording starts when it is ready. Press Stop to cancel.';
+    }
+    else if (m.type === 'started') { serverReady = true; transcriptId = m.transcript_id; retries = 0; setStatus('Listening'); $('rec-error').textContent = ''; }
     else if (m.type === 'partial') $('partial').textContent = m.text;
     else if (m.type === 'final') { $('finals').textContent += m.text + ' '; $('partial').textContent = ''; }
-    else if (m.type === 'saved') { setStatus('Saved'); toast('Transcript saved'); }
+    else if (m.type === 'saved') {
+      clearTimeout(saveTimer); setStatus('Saved');
+      if (m.incomplete) $('rec-error').textContent = 'Saved, but the last few seconds were not transcribed in time. The speech model is slow on this machine; try a smaller WHISPER_MODEL.';
+      else toast('Transcript saved');
+    }
     else if (m.type === 'error') {
       $('rec-error').textContent = m.code === 'engine_unavailable'
         ? `Speech engine unavailable: ${m.detail || ''}` : `Error: ${m.code}`;
@@ -107,7 +115,13 @@ function openSocket() {
     }
   };
   ws.onclose = () => {
-    if (!recording) return;              // normal stop
+    if (!recording) {                    // closed after Stop
+      if ($('status').textContent === 'Saving') {
+        clearTimeout(saveTimer); setStatus('Idle');
+        $('rec-error').textContent = 'Connection closed before saving was confirmed. Check History: finished sentences are saved as they arrive.';
+      }
+      return;
+    }
     if (retries < 5) { retries++; setTimeout(() => recording && openSocket(), 800 * retries); }
     else { $('rec-error').textContent = 'Connection lost. Your text so far is saved.'; stopRecording(true); }
   };
@@ -119,7 +133,17 @@ function stopRecording(abort = false) {
   $('rec').textContent = 'Start'; $('rec').setAttribute('aria-pressed', 'false'); $('meter-bar').style.width = '0';
   stream && stream.getTracks().forEach((t) => t.stop());
   node && node.disconnect(); ctx && ctx.close(); stream = node = ctx = null;
-  if (ws && ws.readyState === WebSocket.OPEN && !abort) { setStatus('Saving'); ws.send(JSON.stringify({ type: 'stop' })); }
+  // Stop pressed before the server was ready (model still loading): just cancel, don't wait to save.
+  if (ws && ws.readyState === WebSocket.OPEN && !abort && serverReady) {
+    setStatus('Saving'); ws.send(JSON.stringify({ type: 'stop' }));
+    // The server gives up waiting after ~20 s; if even that reply never comes, stop hanging.
+    saveTimer = setTimeout(() => {
+      if ($('status').textContent === 'Saving') {
+        setStatus('Idle'); ws.close();
+        $('rec-error').textContent = 'Saving is taking too long. Finished sentences are saved as they arrive, so check History.';
+      }
+    }, 30000);
+  }
   else if (ws) { ws.close(); setStatus('Idle'); }
 }
 $('rec').onclick = () => (recording ? stopRecording() : startRecording());
