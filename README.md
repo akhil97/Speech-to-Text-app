@@ -2,6 +2,59 @@
 
 Speak Hindi, English or a mix; see the transcript live; every session is saved to PostgreSQL and managed from a dashboard (create, read, update, delete, restore, export). Implements the PRD.
 
+## Architecture
+
+### High-level (Google Cloud deployment)
+
+```mermaid
+flowchart LR
+  user["Browser<br/>mic + web page"]
+  src["Source code<br/>Cloud Shell / GitHub"]
+  subgraph gcp["Google Cloud project (asia-south1)"]
+    run["Cloud Run<br/>stt-app container"]
+    sql[("Cloud SQL<br/>PostgreSQL 16")]
+    sec["Secret Manager<br/>JWT secret, DB URL"]
+    build["Cloud Build<br/>builds the image"]
+    ar["Artifact Registry<br/>stores the image"]
+  end
+  user <-->|"HTTPS + WSS"| run
+  run <--> sql
+  sec -->|"env vars at start"| run
+  src --> build --> ar -->|"deploy image"| run
+```
+
+The browser talks to one Cloud Run service over HTTPS and WebSocket. The service reads and writes Cloud SQL and receives its secrets from Secret Manager as environment variables. Source code is built by Cloud Build, stored in Artifact Registry and deployed to Cloud Run.
+
+### Low-level (components)
+
+```mermaid
+flowchart TB
+  subgraph browser["Browser"]
+    dash["Dashboard<br/>login, CRUD, export"]
+    worklet["AudioWorklet<br/>16 kHz PCM chunks"]
+    wsc["WebSocket client<br/>audio up, text down"]
+    worklet --> wsc
+  end
+  subgraph container["Cloud Run container (FastAPI)"]
+    rest["REST routes<br/>/api CRUD, export"]
+    wsh["WebSocket handler<br/>/ws/transcribe"]
+    orm["SQLAlchemy<br/>DB sessions"]
+    adapter["STT adapter<br/>engine interface"]
+    fw["faster-whisper<br/>model in the image"]
+    rest --> orm
+    wsh --> orm
+    wsh --> adapter --> fw
+  end
+  sql[("Cloud SQL (PostgreSQL)<br/>users, transcripts, segments")]
+  sec["Secret Manager<br/>JWT secret, DB URL"]
+  dash <-->|HTTPS| rest
+  wsc <-->|WSS| wsh
+  orm <-->|"Unix socket"| sql
+  sec -->|"env vars at start"| container
+```
+
+Microphone audio is converted to 16 kHz chunks in the browser and streamed over the WebSocket. The handler passes audio through the engine adapter to faster-whisper and saves each finished sentence through SQLAlchemy. REST routes serve the dashboard's create, read, update and delete calls. Every REST call and WebSocket connection is checked with a JWT. The optional Gemini Live engine (not drawn) plugs in behind the same adapter.
+
 ## Run with Docker (PostgreSQL + self-hosted faster-whisper)
 
 ```bash
