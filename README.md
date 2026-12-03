@@ -94,3 +94,13 @@ Add an engine by subclassing `app/stt/base.py::STTEngine` and registering it in 
 - Frontend is plain HTML/JS (no React build step). Schema is created at startup; add Alembic before changing it.
 - TTS (`/speak`) needs the Piper binary and a voice file; returns 501 otherwise. Hindi voice availability is unchecked.
 - Sync SQLAlchemy calls run inside the async WebSocket handler; fine for ~20 sessions, move to threads/async driver beyond that.
+
+## Performance comparison
+Model           |	 Speed on CPU	  |    Hindi+English accuracy
+tiny	          |    Fastest	    |           Poor
+base	          |   Very fast	    |       Weak on Hindi
+small           |                 |
+(your current)	|   Moderate	    |        Usable
+medium	        |    Slow	        |        Better
+large-v3-turbo	|    Slow         |
+                |  without a GPU	|     Best of these
