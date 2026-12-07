@@ -1,5 +1,5 @@
 # Speech to Text — real-time multilingual transcription
-# Live app:- https://stt-app-429700047822.asia-south1.run.app
+Live app: https://stt-app-429700047822.asia-south1.run.app
 Speak Hindi, English or a mix; see the transcript live; every session is saved to PostgreSQL and managed from a dashboard (create, read, update, delete, restore, export). Implements the PRD.
 
 ## Architecture
