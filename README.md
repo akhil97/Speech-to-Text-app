@@ -1,5 +1,5 @@
 # Speech to Text — real-time multilingual transcription
-
+# Live app:- https://stt-app-429700047822.asia-south1.run.app
 Speak Hindi, English or a mix; see the transcript live; every session is saved to PostgreSQL and managed from a dashboard (create, read, update, delete, restore, export). Implements the PRD.
 
 ## Architecture
@@ -96,11 +96,11 @@ Add an engine by subclassing `app/stt/base.py::STTEngine` and registering it in 
 - Sync SQLAlchemy calls run inside the async WebSocket handler; fine for ~20 sessions, move to threads/async driver beyond that.
 
 ## Performance comparison
-Model           |	 Speed on CPU	  |    Hindi+English accuracy
-tiny	          |    Fastest	    |           Poor
-base	          |   Very fast	    |       Weak on Hindi
-small           |                 |
-(your current)	|   Moderate	    |        Usable
-medium	        |    Slow	        |        Better
-large-v3-turbo	|    Slow         |
-                |  without a GPU	|     Best of these
+| Model          |  Speed on CPU	  |  Hindi+English accuracy |
+| -------------  | ---------------  | ----------------------- |
+| tiny           |     Fastest      |         Poor            |
+| base           |    Very fast	    |      Weak on Hindi      |
+| small          |                  |                         |
+| (your current) |    Moderate      |        Usable           |
+| medium         |      Slow        |        Better           |
+| large-v3-turbo |      Slow        |     Best of these       |
