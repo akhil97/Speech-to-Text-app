@@ -24,6 +24,7 @@ SILENCE_RMS = 0.01        # float32 amplitude below which audio counts as silenc
 SILENCE_TAIL_S = 0.8      # pause that ends a segment
 MAX_BUFFER_S = 15.0       # force-commit long monologues
 MIN_SPEECH_S = 0.4
+PARTIAL_MAX_COST_S = 2.0   # skip live previews if one takes longer than this
 
 PROMPTS = {
     "roman": "Hinglish conversation, Hindi and English mixed. Kal meeting hai at 5 PM.",
@@ -74,6 +75,7 @@ class FasterWhisperEngine(STTEngine):
         self._last_partial = ""
         self._denoise = False
         self._tracker: SpeakerTracker | None = None
+        self._partial_cost_s = 0.0   # how long the last partial decode took (adaptive partials)
 
     def ready(self) -> bool:
         return is_loaded()
@@ -102,7 +104,9 @@ class FasterWhisperEngine(STTEngine):
         audio = self._buf
 
         def work():
-            clean = denoise(audio) if self._denoise else audio
+            # Denoise/diarize only finals: partials are throwaway previews, and cleaning every
+            # growing buffer every 0.6 s starves the CPU so the final decode on Stop is late.
+            clean = denoise(audio) if (final and self._denoise) else audio
             text_, lang_ = _decode(clean, self._prompt)
             who = self._tracker.assign(clean) if (final and text_ and self._tracker) else None
             return text_, lang_, who
@@ -117,9 +121,11 @@ class FasterWhisperEngine(STTEngine):
                 self.emit(TranscriptEvent("final", text, self._committed_ms,
                                           self._committed_ms + dur_ms, lang, speaker))
             self._committed_ms += dur_ms
-            self._buf = np.zeros(0, dtype=np.float32)
+            self._buf = self._buf[len(audio):]   # keep audio that arrived during the decode
             self._last_partial = ""
-        elif text and text != self._last_partial:
+        else:
+            self._partial_cost_s = took
+        if not final and text and text != self._last_partial:
             self._last_partial = text
             self.emit(TranscriptEvent("partial", text, language=lang))
 
@@ -139,15 +145,20 @@ class FasterWhisperEngine(STTEngine):
                 if self._tail_silent() or len(self._buf) > MAX_BUFFER_S * SAMPLE_RATE:
                     await self._commit(final=True)
                     seen = 0
-                else:
+                elif self._partial_cost_s < PARTIAL_MAX_COST_S:
                     await self._commit(final=False)
+                # else: previews are too slow here; wait for the pause and decode once
             except Exception:
                 log.exception("decode failed")
 
     async def stop(self) -> None:
         self._stopping = True
         if self._task:
-            await self._task
+            self._task.cancel()          # a preview in flight is worthless once Stop is pressed
+            try:
+                await self._task
+            except asyncio.CancelledError:
+                pass
         if len(self._buf) >= MIN_SPEECH_S * SAMPLE_RATE:
             await self._commit(final=True)
         await super().stop()

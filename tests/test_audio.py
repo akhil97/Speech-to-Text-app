@@ -101,3 +101,38 @@ def test_whisper_engine_applies_denoise_and_diarization(monkeypatch):
 
     finals = asyncio.run(run())
     assert [f.speaker for f in finals] == ["Speaker 1", "Speaker 2"]
+
+
+def test_engine_keeps_audio_arriving_during_decode_and_stop_is_fast(monkeypatch):
+    """Audio that arrives while a decode runs must not be dropped, and Stop must not wait
+    for an in-flight live preview."""
+    import asyncio, time
+    import numpy as np
+    from app.stt import faster_whisper_engine as fw
+
+    calls = []
+
+    def slow_decode(audio, prompt):
+        calls.append(len(audio))
+        time.sleep(0.3)
+        return "hello", "en"
+
+    monkeypatch.setattr(fw, "_decode", slow_decode)
+    monkeypatch.setattr(fw, "get_model", lambda: object())
+    monkeypatch.setattr(fw, "DECODE_INTERVAL", 0.05)
+
+    async def run():
+        eng = fw.FasterWhisperEngine()
+        await eng.start({"denoise": False, "diarize": False})
+        loud = (np.ones(16000, dtype=np.int16) * 3000).tobytes()   # 1 s of "speech"
+        await eng.send_audio(loud)
+        await asyncio.sleep(0.15)             # a preview decode is now in flight
+        await eng.send_audio(loud)            # arrives mid-decode
+        t0 = time.monotonic()
+        await eng.stop()
+        assert time.monotonic() - t0 < 1.5
+        return [e async for e in eng.events()]
+
+    events = asyncio.run(run())
+    finals = [e for e in events if e.type == "final"]
+    assert finals and finals[-1].end_ms >= 1900   # both seconds were committed
