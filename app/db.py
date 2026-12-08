@@ -18,3 +18,12 @@ def get_db():
         yield db
     finally:
         db.close()
+
+
+def ensure_columns():
+    """create_all() never alters existing tables; add columns introduced after first deploy."""
+    from sqlalchemy import inspect, text
+    cols = {c["name"] for c in inspect(engine).get_columns("segments")}
+    if "speaker" not in cols:
+        with engine.begin() as conn:
+            conn.execute(text("ALTER TABLE segments ADD COLUMN speaker VARCHAR(30)"))

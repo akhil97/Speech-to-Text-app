@@ -22,6 +22,7 @@ class SegmentOut(BaseModel):
     text_original: str
     text_current: str
     language: str | None
+    speaker: str | None = None
 
 
 class TranscriptSummary(BaseModel):

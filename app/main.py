@@ -8,7 +8,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import config, routes, service, ws
-from .db import Base, SessionLocal, engine
+from .db import Base, SessionLocal, engine, ensure_columns
 
 STATIC = Path(__file__).resolve().parent.parent / "static"
 
@@ -29,6 +29,7 @@ async def _preload_model():
 async def lifespan(app: FastAPI):
     # v1 creates tables directly; add Alembic migrations before the first schema change.
     Base.metadata.create_all(engine)
+    ensure_columns()
     with SessionLocal() as db:
         service.purge_expired(db)
     if config.STT_PROVIDER == "faster_whisper":

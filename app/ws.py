@@ -41,7 +41,9 @@ async def transcribe(ws: WebSocket, token: str = ""):
             await ws.send_json({"type": "loading"})
         try:
             await engine.start({"sample_rate": start.get("sample_rate", 16000),
-                                "script": start.get("script", "roman")})
+                                "script": start.get("script", "roman"),
+                                "denoise": start.get("denoise", config.DENOISE_DEFAULT),
+                                "diarize": start.get("diarize", config.DIARIZE_DEFAULT)})
         except Exception as e:
             log.exception("engine start failed")
             await ws.send_json({"type": "error", "code": "engine_unavailable", "detail": str(e)})
@@ -73,10 +75,10 @@ async def transcribe(ws: WebSocket, token: str = ""):
                     await safe_send({"type": "partial", "text": ev.text})
                     continue
                 seg = service.append_segment(db, t, ev.text, base_ms + ev.start_ms,
-                                             base_ms + ev.end_ms, ev.language)
+                                             base_ms + ev.end_ms, ev.language, ev.speaker)
                 await safe_send({"type": "final", "seq": seg.seq, "text": ev.text,
                                  "start_ms": seg.start_ms, "end_ms": seg.end_ms,
-                                 "language": ev.language})
+                                 "language": ev.language, "speaker": ev.speaker})
 
         pump_task = asyncio.create_task(pump())
         incomplete = False

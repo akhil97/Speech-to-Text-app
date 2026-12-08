@@ -90,6 +90,21 @@ Add an engine by subclassing `app/stt/base.py::STTEngine` and registering it in 
 - Audio-file upload is `POST /api/transcripts/upload` (multipart), separate from the JSON create endpoint.
 - WebSocket `start` also accepts `transcript_id` to resume a session after a dropped connection (new audio appends to the same transcript; engine context is not carried over).
 
+## Audio processing (noise reduction, feature extraction, speaker diarization)
+
+| Feature | What it does | Where |
+|---|---|---|
+| Browser noise suppression | Echo cancellation and noise suppression requested from the browser microphone | `static/app.js` |
+| Noise reduction (server) | 80 Hz high-pass filter, then spectral gating (`noisereduce`) learned from the quietest part of the audio; "Reduce noise" checkbox | `app/audio/denoise.py` |
+| Feature extraction | Log-mel spectrogram, MFCCs, pitch (autocorrelation) and a per-segment voice vector, numpy/scipy only | `app/audio/features.py` |
+| Speaker diarization | Each finished sentence is matched to a running speaker centroid or becomes a new speaker: "Speaker 1", "Speaker 2"...; "Identify speakers" checkbox | `app/audio/diarize.py` |
+
+Speaker labels are stored in `segments.speaker`, shown in the live view and detail page, and included in TXT and SRT exports. Existing databases get the column automatically at startup.
+
+Settings: `DENOISE_DEFAULT`, `DIARIZE_DEFAULT`, `DIARIZE_THRESHOLD` (lower splits out more speakers), `MAX_SPEAKERS`; the UI checkboxes override the defaults per session. File uploads accept `?denoise=` and `?diarize=`.
+
+Limits: diarization uses simple MFCC+pitch vectors, not a neural model. It is tested on synthetic voices only, so expect errors on real, similar or overlapping voices and tune `DIARIZE_THRESHOLD` on your own recordings. It gives one label per sentence and cannot split a sentence between two speakers. Noise reduction suits steady noise (fans, hum, hiss), can slightly dull quiet speech, and adds some CPU time per decode. For better diarization, replace `SpeakerTracker.assign` with a pyannote or SpeechBrain embedding.
+
 ## Known limits
 - Hindi+English accuracy and latency are **unmeasured**: the PRD's bake-off (WER < 20%, first partial < 1 s) still has to be run on your hardware and test set.
 - Whisper may output Devanagari for Hindi even in "Roman" mode; the prompt only nudges it. Transliteration is not implemented.

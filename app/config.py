@@ -10,6 +10,12 @@ WHISPER_MODEL = os.getenv("WHISPER_MODEL", "large-v3-turbo")
 WHISPER_DEVICE = os.getenv("WHISPER_DEVICE", "auto")  # auto | cpu | cuda
 WHISPER_COMPUTE = os.getenv("WHISPER_COMPUTE", "default")
 
+# Audio processing defaults (a session can override them in the WebSocket start message)
+DENOISE_DEFAULT = os.getenv("DENOISE_DEFAULT", "true").lower() == "true"
+DIARIZE_DEFAULT = os.getenv("DIARIZE_DEFAULT", "true").lower() == "true"
+DIARIZE_THRESHOLD = float(os.getenv("DIARIZE_THRESHOLD", "9.0"))
+MAX_SPEAKERS = int(os.getenv("MAX_SPEAKERS", "6"))
+
 # Max seconds to wait for the engine to finish the last audio after Stop
 STOP_TIMEOUT_S = float(os.getenv("STOP_TIMEOUT_S", "20"))
 

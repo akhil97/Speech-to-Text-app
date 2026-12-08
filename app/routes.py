@@ -70,13 +70,14 @@ def create_transcript(body: TranscriptCreate, user: User = Depends(current_user)
 
 @router.post("/transcripts/upload", response_model=TranscriptDetail, status_code=201)
 async def upload_audio(file: UploadFile = File(...), title: str | None = None,
+                       denoise: bool | None = None, diarize: bool | None = None,
                        user: User = Depends(current_user), db: Session = Depends(get_db)):
     engine = get_engine()
     suffix = os.path.splitext(file.filename or "")[1] or ".wav"
     with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tmp:
         shutil.copyfileobj(file.file, tmp)
     try:
-        events = await engine.transcribe_file(tmp.name)
+        events = await engine.transcribe_file(tmp.name, denoise, diarize)
     except NotImplementedError as e:
         raise HTTPException(501, str(e))
     finally:
@@ -84,7 +85,7 @@ async def upload_audio(file: UploadFile = File(...), title: str | None = None,
     t = service.new_transcript(db, user, "upload", engine.name,
                                title or (file.filename or service.default_title()))
     for ev in events:
-        service.append_segment(db, t, ev.text, ev.start_ms, ev.end_ms, ev.language)
+        service.append_segment(db, t, ev.text, ev.start_ms, ev.end_ms, ev.language, ev.speaker)
     return _detail(t)
 
 
@@ -165,11 +166,14 @@ def _srt_time(ms: int) -> str:
 def export_transcript(tid: int, format: str = Query("txt", pattern="^(txt|srt|json)$"),
                       user: User = Depends(current_user), db: Session = Depends(get_db)):
     t = _get_or_404(db, user, tid)
+    labelled = any(s.speaker for s in t.segments)
     if format == "txt":
-        body, mime = t.full_text, "text/plain; charset=utf-8"
+        body = ("\n".join(f"{s.speaker + ': ' if s.speaker else ''}{s.text_current}" for s in t.segments)
+                if labelled else t.full_text)
+        mime = "text/plain; charset=utf-8"
     elif format == "srt":
         body = "\n".join(
-            f"{i}\n{_srt_time(s.start_ms)} --> {_srt_time(s.end_ms)}\n{s.text_current}\n"
+            f"{i}\n{_srt_time(s.start_ms)} --> {_srt_time(s.end_ms)}\n{s.speaker + ': ' if s.speaker else ''}{s.text_current}\n"
             for i, s in enumerate(t.segments, 1))
         mime = "application/x-subrip; charset=utf-8"
     else:

@@ -22,11 +22,11 @@ def new_transcript(db: Session, user: User, source: str, engine: str | None,
 
 
 def append_segment(db: Session, t: Transcript, text: str, start_ms: int, end_ms: int,
-                   language: str | None) -> Segment:
+                   language: str | None, speaker: str | None = None) -> Segment:
     seq = db.scalar(select(func.coalesce(func.max(Segment.seq), 0)).where(
         Segment.transcript_id == t.id)) + 1
     seg = Segment(transcript_id=t.id, seq=seq, start_ms=start_ms, end_ms=end_ms,
-                  text_original=text, text_current=text, language=language)
+                  text_original=text, text_current=text, language=language, speaker=speaker)
     db.add(seg)
     t.full_text = (t.full_text + " " + text).strip()
     t.duration_ms = max(t.duration_ms or 0, end_ms)
