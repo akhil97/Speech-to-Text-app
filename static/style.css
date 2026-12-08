@@ -33,7 +33,7 @@ th, td { text-align:left; padding:8px; border-bottom:1px solid var(--line); vert
 td.snip { color:var(--muted); max-width:260px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 td a { color:var(--acc); cursor:pointer; text-decoration:none; }
 .seg { display:flex; gap:10px; padding:6px 0; border-bottom:1px dashed var(--line); }
-.seg time { color:var(--muted); font-size:12px; min-width:80px; padding-top:10px; }
+.seg time { color:var(--muted); font-size:12px; min-width:130px; padding-top:10px; }
 .seg input { flex:1; } .seg .orig { color:var(--muted); font-size:13px; }
 dialog { border:1px solid var(--line); border-radius:12px; width:min(480px,92vw); }
 #toast { position:fixed; bottom:20px; left:50%; transform:translateX(-50%); background:var(--ink); color:#fff; padding:10px 16px; border-radius:8px; display:none; }

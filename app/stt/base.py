@@ -17,6 +17,7 @@ class TranscriptEvent:
     start_ms: int = 0
     end_ms: int = 0
     language: str | None = None
+    speaker: str | None = None
 
 
 class STTEngine:
@@ -49,5 +50,6 @@ class STTEngine:
     def emit(self, ev: TranscriptEvent) -> None:
         self._q.put_nowait(ev)
 
-    async def transcribe_file(self, path: str) -> list[TranscriptEvent]:
+    async def transcribe_file(self, path: str, denoise_audio: bool | None = None,
+                              diarize: bool | None = None) -> list[TranscriptEvent]:
         raise NotImplementedError(f"{self.name} does not support file transcription")

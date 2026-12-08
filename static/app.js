@@ -65,6 +65,7 @@ $('login-form').onsubmit = async (e) => {
 };
 
 // ---------- live recorder ----------
+let lastSpeaker = null;
 let ws, ctx, stream, node, recording = false, transcriptId = null, retries = 0, saveTimer = null, serverReady = false;
 const setStatus = (s) => ($('status').textContent = s);
 
@@ -81,7 +82,7 @@ async function startRecording() {
     $('meter-bar').style.width = Math.min(100, data.level * 400) + '%';
     if (ws && ws.readyState === WebSocket.OPEN) ws.send(data.pcm);
   };
-  recording = true; retries = 0; transcriptId = null; serverReady = false;
+  recording = true; retries = 0; transcriptId = null; serverReady = false; lastSpeaker = null;
   $('rec').textContent = 'Stop'; $('rec').setAttribute('aria-pressed', 'true');
   openSocket();
 }
@@ -92,6 +93,7 @@ function openSocket() {
   ws = new WebSocket(`${proto}://${location.host}/ws/transcribe?token=${encodeURIComponent(token)}`);
   ws.onopen = () => ws.send(JSON.stringify({
     type: 'start', sample_rate: 16000, script: $('script').value,
+    denoise: $('denoise').checked, diarize: $('diarize').checked,
     ...(transcriptId ? { transcript_id: transcriptId } : {}),
   }));
   ws.onmessage = ({ data }) => {
@@ -102,7 +104,13 @@ function openSocket() {
     }
     else if (m.type === 'started') { serverReady = true; transcriptId = m.transcript_id; retries = 0; setStatus('Listening'); $('rec-error').textContent = ''; }
     else if (m.type === 'partial') $('partial').textContent = m.text;
-    else if (m.type === 'final') { $('finals').textContent += m.text + ' '; $('partial').textContent = ''; }
+    else if (m.type === 'final') {
+      if (m.speaker && m.speaker !== lastSpeaker) {      // new speaker: start a new labelled line
+        lastSpeaker = m.speaker;
+        $('finals').textContent += ($('finals').textContent ? '\n' : '') + m.speaker + ': ';
+      }
+      $('finals').textContent += m.text + ' '; $('partial').textContent = '';
+    }
     else if (m.type === 'saved') {
       clearTimeout(saveTimer); setStatus('Saved');
       if (m.incomplete) $('rec-error').textContent = 'Saved, but the last few seconds were not transcribed in time. The speech model is slow on this machine; try a smaller WHISPER_MODEL.';
@@ -148,7 +156,7 @@ function stopRecording(abort = false) {
 }
 $('rec').onclick = () => (recording ? stopRecording() : startRecording());
 $('copy').onclick = () => navigator.clipboard.writeText($('finals').textContent.trim()).then(() => toast('Copied'));
-$('clear').onclick = () => { $('finals').textContent = ''; $('partial').textContent = ''; };
+$('clear').onclick = () => { lastSpeaker = null; $('finals').textContent = ''; $('partial').textContent = ''; };
 
 // ---------- dashboard ----------
 let page = 1, totalPages = 1, selected = new Set();
@@ -227,7 +235,7 @@ function renderDetail() {
     };
     const wrap = h('div', { style: 'flex:1' }, inp);
     if ($('d-orig').checked && s.text_original !== s.text_current) wrap.append(h('div', { class: 'orig' }, 'Original: ' + s.text_original));
-    box.append(h('div', { class: 'seg' }, h('time', {}, `${fmtDur(s.start_ms)}–${fmtDur(s.end_ms)}`), wrap));
+    box.append(h('div', { class: 'seg' }, h('time', {}, (s.speaker ? s.speaker + ' · ' : '') + `${fmtDur(s.start_ms)}–${fmtDur(s.end_ms)}`), wrap));
   }
   for (const f of ['txt', 'srt', 'json']) $('x-' + f).onclick = (e) => { e.preventDefault(); download(t.id, f); };
 }

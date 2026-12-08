@@ -7,6 +7,8 @@ bcrypt>=4.1
 python-multipart>=0.0.9
 email-validator>=2.1
 numpy>=1.26
+scipy>=1.11
+noisereduce>=3.0
 faster-whisper>=1.0
 # Optional hosted engine (STT_PROVIDER=gemini_live):
 # google-genai

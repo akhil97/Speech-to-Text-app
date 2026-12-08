@@ -21,6 +21,10 @@ class MockEngine(STTEngine):
         self._n = 0
         self._partial_at = 0
         self._carry = 0
+        self._diarize = False
+
+    async def start(self, config: dict) -> None:
+        self._diarize = bool(config.get("diarize"))
 
     async def send_audio(self, chunk: bytes) -> None:
         self._carry += len(chunk)
@@ -36,7 +40,8 @@ class MockEngine(STTEngine):
             self.emit(TranscriptEvent("partial", " ".join(words[:k])))
 
     def _final(self, text: str):
-        self.emit(TranscriptEvent("final", text, self._seg_start, self._ms, "hi"))
+        who = f"Speaker {self._n % 2 + 1}" if self._diarize else None
+        self.emit(TranscriptEvent("final", text, self._seg_start, self._ms, "hi", who))
         self._seg_start = self._partial_at = self._ms
         self._n += 1
 
@@ -45,5 +50,5 @@ class MockEngine(STTEngine):
             self._final(PHRASES[self._n % len(PHRASES)])
         await super().stop()
 
-    async def transcribe_file(self, path: str):
-        return [TranscriptEvent("final", PHRASES[0], 0, 2000, "hi")]
+    async def transcribe_file(self, path: str, denoise_audio=None, diarize=None):
+        return [TranscriptEvent("final", PHRASES[0], 0, 2000, "hi", "Speaker 1" if diarize else None)]

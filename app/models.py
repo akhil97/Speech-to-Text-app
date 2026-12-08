@@ -56,4 +56,5 @@ class Segment(Base):
     text_original: Mapped[str] = mapped_column(Text, nullable=False)
     text_current: Mapped[str] = mapped_column(Text, nullable=False)
     language: Mapped[str | None] = mapped_column(String(10))
+    speaker: Mapped[str | None] = mapped_column(String(30))
     transcript: Mapped[Transcript] = relationship(back_populates="segments")

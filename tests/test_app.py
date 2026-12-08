@@ -148,3 +148,52 @@ def test_upload_and_tts_gate(client):
     assert r.status_code == 201 and r.json()["source"] == "upload"
     tid = r.json()["id"]
     assert client.post(f"/api/transcripts/{tid}/speak", headers=h).status_code == 501
+
+
+def test_diarized_live_session_saves_and_exports_speakers(client):
+    h, token = auth(client, "diar@example.com")
+    chunk = b"\x00\x01" * 1600
+    finals = []
+    with client.websocket_connect(f"/ws/transcribe?token={token}") as sock:
+        sock.send_json({"type": "start", "diarize": True, "denoise": True})
+        assert sock.receive_json()["type"] == "started"
+        for _ in range(50):
+            sock.send_bytes(chunk)
+        sock.send_json({"type": "stop"})
+        while True:
+            m = sock.receive_json()
+            if m["type"] == "final":
+                finals.append(m)
+            if m["type"] == "saved":
+                tid = m["transcript_id"]
+                break
+    assert finals and all(f["speaker"] in ("Speaker 1", "Speaker 2") for f in finals)
+    t = client.get(f"/api/transcripts/{tid}", headers=h).json()
+    assert [s["speaker"] for s in t["segments"]] == [f["speaker"] for f in finals]
+    assert "Speaker" in client.get(f"/api/transcripts/{tid}/export?format=srt", headers=h).text
+    assert client.get(f"/api/transcripts/{tid}/export?format=txt", headers=h).text.startswith("Speaker")
+
+
+def test_diarization_can_be_turned_off(client):
+    _, token = auth(client, "nodiar@example.com")
+    with client.websocket_connect(f"/ws/transcribe?token={token}") as sock:
+        sock.send_json({"type": "start", "diarize": False})
+        sock.receive_json()
+        for _ in range(30):
+            sock.send_bytes(b"\x00\x01" * 1600)
+        sock.send_json({"type": "stop"})
+        while (m := sock.receive_json())["type"] != "saved":
+            if m["type"] == "final":
+                assert m["speaker"] is None
+
+
+def test_existing_database_gets_speaker_column(tmp_path, monkeypatch):
+    from sqlalchemy import create_engine, inspect, text
+    from app import db as db_mod
+    eng = create_engine(f"sqlite:///{tmp_path}/old.db")
+    with eng.begin() as c:
+        c.execute(text("CREATE TABLE segments (id INTEGER PRIMARY KEY, text_current TEXT)"))
+    monkeypatch.setattr(db_mod, "engine", eng)
+    db_mod.ensure_columns()
+    db_mod.ensure_columns()  # idempotent
+    assert "speaker" in {c["name"] for c in inspect(eng).get_columns("segments")}

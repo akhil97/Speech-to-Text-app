@@ -13,6 +13,8 @@ import time
 import numpy as np
 
 from .. import config
+from ..audio.denoise import denoise
+from ..audio.diarize import SpeakerTracker
 from .base import SAMPLE_RATE, STTEngine, TranscriptEvent
 
 log = logging.getLogger(__name__)
@@ -70,12 +72,17 @@ class FasterWhisperEngine(STTEngine):
         self._task: asyncio.Task | None = None
         self._stopping = False
         self._last_partial = ""
+        self._denoise = False
+        self._tracker: SpeakerTracker | None = None
 
     def ready(self) -> bool:
         return is_loaded()
 
     async def start(self, config_: dict) -> None:
         self._prompt = PROMPTS.get(config_.get("script", "roman"), PROMPTS["roman"])
+        self._denoise = bool(config_.get("denoise", config.DENOISE_DEFAULT))
+        if config_.get("diarize", config.DIARIZE_DEFAULT):
+            self._tracker = SpeakerTracker(config.DIARIZE_THRESHOLD, config.MAX_SPEAKERS)
         await asyncio.to_thread(get_model)  # warm up before audio arrives
         self._task = asyncio.create_task(self._loop())
 
@@ -92,7 +99,15 @@ class FasterWhisperEngine(STTEngine):
     async def _commit(self, final: bool = True):
         dur_ms = len(self._buf) * 1000 // SAMPLE_RATE
         t0 = time.monotonic()
-        text, lang = await asyncio.to_thread(_decode, self._buf, self._prompt)
+        audio = self._buf
+
+        def work():
+            clean = denoise(audio) if self._denoise else audio
+            text_, lang_ = _decode(clean, self._prompt)
+            who = self._tracker.assign(clean) if (final and text_ and self._tracker) else None
+            return text_, lang_, who
+
+        text, lang, speaker = await asyncio.to_thread(work)
         took = time.monotonic() - t0
         if took > dur_ms / 1000:
             log.warning("decode of %.1fs audio took %.1fs (slower than real time): use a "
@@ -100,7 +115,7 @@ class FasterWhisperEngine(STTEngine):
         if final:
             if text:
                 self.emit(TranscriptEvent("final", text, self._committed_ms,
-                                          self._committed_ms + dur_ms, lang))
+                                          self._committed_ms + dur_ms, lang, speaker))
             self._committed_ms += dur_ms
             self._buf = np.zeros(0, dtype=np.float32)
             self._last_partial = ""
@@ -137,10 +152,23 @@ class FasterWhisperEngine(STTEngine):
             await self._commit(final=True)
         await super().stop()
 
-    async def transcribe_file(self, path: str):
+    async def transcribe_file(self, path: str, denoise_audio: bool | None = None,
+                              diarize: bool | None = None):
+        use_denoise = config.DENOISE_DEFAULT if denoise_audio is None else denoise_audio
+        use_diarize = config.DIARIZE_DEFAULT if diarize is None else diarize
+
         def run():
+            from faster_whisper.audio import decode_audio
+            audio = decode_audio(path, sampling_rate=SAMPLE_RATE)
+            if use_denoise:
+                audio = denoise(audio)
             segments, info = get_model().transcribe(
-                path, language=None, vad_filter=True, initial_prompt=PROMPTS["roman"])
-            return [TranscriptEvent("final", s.text.strip(), int(s.start * 1000),
-                                    int(s.end * 1000), info.language) for s in segments]
+                audio, language=None, vad_filter=True, initial_prompt=PROMPTS["roman"])
+            tracker = SpeakerTracker(config.DIARIZE_THRESHOLD, config.MAX_SPEAKERS) if use_diarize else None
+            out = []
+            for s in segments:
+                who = tracker.assign(audio[int(s.start * SAMPLE_RATE):int(s.end * SAMPLE_RATE)]) if tracker else None
+                out.append(TranscriptEvent("final", s.text.strip(), int(s.start * 1000),
+                                           int(s.end * 1000), info.language, who))
+            return out
         return await asyncio.to_thread(run)
