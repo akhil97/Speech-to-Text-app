@@ -136,3 +136,22 @@ def test_engine_keeps_audio_arriving_during_decode_and_stop_is_fast(monkeypatch)
     events = asyncio.run(run())
     finals = [e for e in events if e.type == "final"]
     assert finals and finals[-1].end_ms >= 1900   # both seconds were committed
+
+
+def test_decode_forces_hindi_when_detected_language_is_urdu(monkeypatch):
+    import types
+    import numpy as np
+    from app.stt import faster_whisper_engine as fw
+
+    class FakeModel:
+        def __init__(self): self.langs = []
+        def transcribe(self, audio, language=None, **kw):
+            self.langs.append(language)
+            lang = language or "ur"
+            seg = types.SimpleNamespace(text="یہ کیا ہے" if lang == "ur" else "ye kya hai")
+            return [seg], types.SimpleNamespace(language=lang)
+
+    m = FakeModel()
+    monkeypatch.setattr(fw, "get_model", lambda: m)
+    text, lang = fw._decode(np.zeros(16000, dtype=np.float32), "p")
+    assert (text, lang) == ("ye kya hai", "hi") and m.langs == [None, "hi"]

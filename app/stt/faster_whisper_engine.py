@@ -54,11 +54,21 @@ def get_model():
     return _model
 
 
+ALLOWED_LANGS = {"hi", "en"}
+
+
 def _decode(audio: np.ndarray, prompt: str):
-    segments, info = get_model().transcribe(
-        audio, language=None, vad_filter=True, beam_size=1,
-        initial_prompt=prompt, condition_on_previous_text=False)
+    """Hindi and Urdu sound almost identical, so auto-detect often picks Urdu (Arabic script)
+    for Hinglish speech. Only Hindi and English are valid here: if detection lands anywhere
+    else, decode again with Hindi forced."""
+    model = get_model()
+    kw = dict(vad_filter=True, beam_size=1, initial_prompt=prompt,
+              condition_on_previous_text=False)
+    segments, info = model.transcribe(audio, language=None, **kw)
     text = " ".join(s.text.strip() for s in segments).strip()
+    if info.language not in ALLOWED_LANGS and text:
+        segments, info = model.transcribe(audio, language="hi", **kw)
+        text = " ".join(s.text.strip() for s in segments).strip()
     return text, info.language
 
 
