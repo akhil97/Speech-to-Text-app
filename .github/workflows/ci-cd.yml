@@ -1,0 +1,53 @@
+name: CI/CD
+
+# Pull requests: run the tests.
+# Push to main (after a merge): run the tests, then redeploy the existing Cloud Run service.
+# The service name and region never change, so the public URL stays the same.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:   # manual run from the Actions tab (also deploys, if run on main)
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Run tests
+        run: python -m pytest -q
+        env:
+          JWT_SECRET: ci-only-secret-at-least-32-characters-long
+
+  deploy:
+    needs: test
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write          # lets GitHub prove its identity to Google Cloud (no stored keys)
+    concurrency:
+      group: deploy-cloud-run
+      cancel-in-progress: false  # never cut a running deploy short
+    steps:
+      - uses: actions/checkout@v4
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SA }}
+      # Builds the Dockerfile with Cloud Build and updates the existing service. Settings that are
+      # not listed here (env vars, secrets, Cloud SQL, CPU, memory, scaling) stay as they are.
+      - uses: google-github-actions/deploy-cloudrun@v2
+        id: deploy
+        with:
+          service: stt-app
+          region: asia-south1
+          project_id: ${{ vars.GCP_PROJECT_ID }}
+          source: .
+      - name: Show the live URL
+        run: echo "Deployed ${{ steps.deploy.outputs.url }}"
